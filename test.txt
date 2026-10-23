@@ -1,0 +1,11 @@
+video path : C:\Users\PC\Desktop\video-rag\HiDeCap-RAG-main\videos\videos_youtube\
+backup path : C:\Users\PC\Desktop\video-rag\HiDeCap-RAG-main\metadata
+
+
+prompt_video_1 : Show me the scene of the first goal scored in this match
+prompt_video_5 : Show me the moment when this person hides his finger
+		 Show me the moment when the person tucks their middle finger behind their palm to hide it
+
+
+
+Average Precision (AP) : measures how well a model ranks relevant items before irrelevant ones.

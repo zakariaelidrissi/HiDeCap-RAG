@@ -1,0 +1,6 @@
+{
+  "num_videos": 64,
+  "num_scenes": 1751,
+  "num_clips": 2687,
+  "embedding_dim": 512
+}

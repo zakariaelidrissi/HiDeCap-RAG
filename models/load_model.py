@@ -94,7 +94,6 @@ class LoadModel:
 
             processor = LlavaNextProcessor.from_pretrained(
                 model_path,
-                # local_files_only=True,
                 trust_remote_code=True
             )
 
@@ -102,7 +101,6 @@ class LoadModel:
                 model_path,
                 quantization_config=bnb_config,
                 device_map="auto",
-                # local_files_only=True,
                 trust_remote_code=True
             )
 

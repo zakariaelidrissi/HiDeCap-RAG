@@ -61,7 +61,7 @@ class HierarchicalVectorIndex:
         self.scene_metadata = []
         self.clip_metadata = []
         
-        print(f"[OK] Hierarchical index created (dim={embedding_dim})")
+        print(f"✓ Hierarchical index created (dim={embedding_dim})")
     
     def _normalize_and_verify(self, vec: np.ndarray, name: str = "vector") -> np.ndarray:
         """
@@ -118,7 +118,7 @@ class HierarchicalVectorIndex:
                 print(f"Error adding video embedding {i}: {type(e).__name__}: {e}")
                 continue
         
-        print(f"[OK] Added {self.video_index.ntotal} video embeddings")
+        print(f"✓ Added {self.video_index.ntotal} video embeddings")
     
     def add_scene_embeddings(self, embeddings: List[MultimodalEmbedding]):
         """Add scene-level embeddings avec vérifications"""
@@ -143,7 +143,7 @@ class HierarchicalVectorIndex:
                 print(f"Error adding scene embedding {i}: {type(e).__name__}: {e}")
                 continue
         
-        print(f"[OK] Added {self.scene_index.ntotal} scene embeddings")
+        print(f"✓ Added {self.scene_index.ntotal} scene embeddings")
     
     def add_clip_embeddings(self, embeddings: List[MultimodalEmbedding]):
         """Add clip-level embeddings avec vérifications"""
@@ -168,7 +168,7 @@ class HierarchicalVectorIndex:
                 print(f"Error adding clip embedding {i}: {type(e).__name__}: {e}")
                 continue
         
-        print(f"[OK] Added {self.clip_index.ntotal} clip embeddings")
+        print(f"✓ Added {self.clip_index.ntotal} clip embeddings")
     
     def search(
         self,
@@ -269,6 +269,21 @@ class HierarchicalVectorIndex:
         
         return results
     
+    def score_all(self, query_embedding: torch.Tensor, level: str = "clip") -> np.ndarray:
+        """
+        Cosine similarity between the query and every entry of a level.
+        Scores are aligned with the metadata list of that level.
+        """
+        index = getattr(self, f"{level}_index")
+        query_vec = self._normalize_and_verify(
+            query_embedding.detach().cpu().numpy().reshape(-1), "query"
+        ).reshape(1, -1)
+
+        scores, indices = index.search(query_vec, index.ntotal)
+        aligned = np.empty(index.ntotal, dtype=np.float32)
+        aligned[indices[0]] = scores[0]
+        return aligned
+    
     def save(self, save_dir: str):
         """
         Save the index and metadata
@@ -312,7 +327,7 @@ class HierarchicalVectorIndex:
             import json
             json.dump(stats, f, indent=2)
         
-        print(f"[OK] Index saved:")
+        print(f"✓ Index saved:")
         print(f"  - Videos: {stats['num_videos']}")
         print(f"  - Scenes: {stats['num_scenes']}")
         print(f"  - Clips: {stats['num_clips']}")
@@ -352,10 +367,10 @@ class HierarchicalVectorIndex:
         
         proj_path = load_path / "query_projection.pt"
         if proj_path.exists():
-            print("[OK] Index projection config loaded")
+            print("✓ Index projection config loaded")
         
         stats = self.get_stats()
-        print(f"[OK] Index loaded:")
+        print(f"✓ Index loaded:")
         print(f"  - Videos: {stats['num_videos']}")
         print(f"  - Scenes: {stats['num_scenes']}")
         print(f"  - Clips: {stats['num_clips']}")

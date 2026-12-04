@@ -145,5 +145,5 @@ class FineGrainedMatcher:
                 0.1 * contextual_score      
             )
         
-        print("[OK] Refined scores calculated")
+        print("✓ Refined scores calculated")
         return results

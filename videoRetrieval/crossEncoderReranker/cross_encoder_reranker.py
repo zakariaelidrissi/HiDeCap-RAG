@@ -1,12 +1,12 @@
 import torch
 import numpy as np
 from typing import List
-from collections import defaultdict
 from dataStructures.data_structures import SearchResult, Models
 from models.load_model import LoadModel
+from videoRetrieval.hierarchical_search import fuse_scores
 
 # ============================================================================
-# SECTION 5: RE-RANKING & FUSION
+# SECTION 5: RE-RANKING
 # ============================================================================
 
 class CrossEncoderReranker:
@@ -32,174 +32,74 @@ class CrossEncoderReranker:
         
         self.model = lm.loadModel(model_name=model_name, model_path=model_cache_dir)
         
-        print(f"[OK] Cross-Encoder loaded on {self.device}")
+        print(f"✓ Cross-Encoder loaded on {self.device}")
     
     def rerank(
         self,
         query_text: str,
         results: List[SearchResult],
-        top_k: int = 20
+        weight: float = 1.0
     ) -> List[SearchResult]:
         """
-        Re-rank results using the cross-encoder
+        Re-rank candidates by fusing their retrieval score with the cross-encoder score
         
         Args:
             query_text: Query text
-            results: Results to re-rank
-            top_k: Number of results to re-rank
+            results: Candidates, best first
+            weight: Weight of the cross-encoder against the retrieval score
         
         Returns:
             Re-ranked results
         """
-        print(f"\n[Cross-Encoder Re-ranking] Re-ranking {min(top_k, len(results))} results...")
+        if not results:
+            return results
 
-        # Only use top-k for re-ranking
-        candidates = results[:top_k]
+        # Raw logits: a sigmoid would push most scores to 0 or 1
+        logits = np.asarray(self.model.predict(
+            [[query_text, " ".join(r.captions)] for r in results],
+            batch_size=64,
+            show_progress_bar=False,
+            activation_fn=torch.nn.Identity()
+        )).reshape(-1)
+
+        retrieval = np.array([r.overall_score for r in results])
+        fused = fuse_scores([retrieval, logits], [1.0, weight])
         
-        # Prepare the pairs (query, caption + transcript)
-        pairs = []
-        for result in candidates:
-            parts = []
-            if result.captions:
-                parts.append(" ".join(result.captions))
-            if result.transcripts:
-                parts.append(" ".join(result.transcripts))
-            pairs.append([query_text, " ".join(parts)])
+        for result, score, logit in zip(results, fused, logits):
+            result.overall_score = float(score)
+            result.confidence = float(1 / (1 + np.exp(-logit)))
         
-        # Predict scores
-        scores = self.model.predict(
-            pairs,
-            batch_size=16,
-            show_progress_bar=False
-        )
-        
-        # Update results
-        for result, score in zip(candidates, scores):
-            normalized_score = 1 / (1 + np.exp(-score))  # Sigmoid
-            result.overall_score = float(normalized_score)
-        
-        # Sort by new score
-        candidates.sort(key=lambda x: x.overall_score, reverse=True)
-        
-        print("[OK] Re-ranking completed")
-        return candidates + results[top_k:]
+        return sorted(results, key=lambda r: r.overall_score, reverse=True)
 
 
 class TemporalCoherenceChecker:
     """
-    Verify and improve the temporal coherence of the results
+    Remove near-duplicate segments from the results
     """
     
     @staticmethod
-    def check_temporal_overlap(results: List[SearchResult]) -> List[SearchResult]:
-        """
-        Detect and resolve temporal overlaps
-        
-        Args:
-            results: Results to be checked
-        
-        Returns:
-            Results without excessive overlaps
-        """
-
-        # Group by video
-        by_video = defaultdict(list)
-        for r in results:
-            by_video[r.video_id].append(r)
-        
-        cleaned_results = []
-        
-        for video_id, video_results in by_video.items():
-            # Sort by time
-            video_results.sort(key=lambda x: x.t_start)
-            
-            # Remove temporal duplicates
-            filtered = [video_results[0]]
-            for result in video_results[1:]:
-                last = filtered[-1]
-                
-                # If overlap > 50%, keep the best score
-                overlap = max(0, min(last.t_end, result.t_end) - max(last.t_start, result.t_start))
-                duration = min(last.duration, result.duration)
-
-                if duration <= 0 or overlap / duration < 0.5:
-                    filtered.append(result)
-                elif result.overall_score > last.overall_score:
-                    filtered[-1] = result
-            
-            cleaned_results.extend(filtered)
-        
-        return cleaned_results
-    
-    @staticmethod
-    def promote_continuous_segments(results: List[SearchResult]) -> List[SearchResult]:
-        """
-        Promote temporally continuous segments
-        
-        Args:
-            results: Results to analyze
-        
-        Returns:
-            Results boosted for temporal continuity
-        """
-
-        # Group by video
-        by_video = defaultdict(list)
-        for r in results:
-            by_video[r.video_id].append(r)
-        
-        for video_id, video_results in by_video.items():
-            video_results.sort(key=lambda x: x.t_start)
-            
-            for i in range(len(video_results) - 1):
-                current = video_results[i]
-                next_result = video_results[i + 1]
-                
-                gap = next_result.t_start - current.t_end
-                if 0 <= gap < 5:
-                    boost = 0.05
-                    current.overall_score += boost
-                    next_result.overall_score += boost
-        
-        return results
-
-
-class ResultFusion:
-    """
-    Fuse the different scores to obtain the final ranking
-    """
-    
-    @staticmethod
-    def fuse_multimodal_and_reranking(
+    def remove_duplicates(
         results: List[SearchResult],
-        multimodal_weight: float = 0.6,
-        reranking_weight: float = 0.4
+        max_iou: float = 0.7
     ) -> List[SearchResult]:
         """
-        Fuse multimodal and re-ranking scores
+        Drop a segment when a better-ranked one covers almost the same time span
         
         Args:
-            results: Results with multimodal and re-ranking scores
-            multimodal_weight: Weight of the multimodal score
-            reranking_weight: Weight of the re-ranking score
-        
-        Returns:
-            Results with the final fused score
+            results: Results, best first
+            max_iou: Temporal IoU from which two segments are duplicates
         """
-
-        for result in results:
-            reranking_score = result.overall_score
-            
-            multimodal_score = (
-                result.visual_score * 0.5 +
-                result.text_score   * 0.5
-            ) if (result.visual_score + result.text_score) > 0 else reranking_score
-            
-            result.overall_score = (
-                multimodal_weight * multimodal_score +
-                reranking_weight * reranking_score
-            )
-            
-            result.confidence = result.overall_score
-        
-        return results
+        kept: List[SearchResult] = []
+        for r in results:
+            duplicate = False
+            for k in kept:
+                if k.video_id != r.video_id:
+                    continue
+                overlap = min(k.t_end, r.t_end) - max(k.t_start, r.t_start)
+                union = max(k.t_end, r.t_end) - min(k.t_start, r.t_start)
+                if overlap > 0 and overlap / union >= max_iou:
+                    duplicate = True
+                    break
+            if not duplicate:
+                kept.append(r)
+        return kept

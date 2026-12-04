@@ -31,7 +31,7 @@ class DirectEmbeddingEncoder:
         self.audio_processor, self.audio_model = lm.loadModel(model_name=Models.WHISPER_MODEL, model_path=Models.WHISPER_MODEL_PATH)
         self.audio_dim = self.audio_model.config.d_model
         
-        print(f"[OK] Direct Encoders")
+        print(f"✓ Direct Encoders")
         print(f"  - Visual dim: {self.visual_dim}")
         print(f"  - Audio dim: {self.audio_dim}")
     

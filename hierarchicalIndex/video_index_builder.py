@@ -23,7 +23,7 @@ class VideoIndexBuilder:
         self.index = HierarchicalVectorIndex(embedding_dim=768)
         self.index.fusion_module = self.encoding_pipeline.fusion_module
 
-        print("[OK] VideoIndexBuilder Initialized")
+        print("✓ VideoIndexBuilder Initialized")
     
     def build_index_from_hierarchy(
         self,
@@ -51,7 +51,7 @@ class VideoIndexBuilder:
         self.index.add_scene_embeddings(embeddings["scenes"])
         self.index.add_clip_embeddings(embeddings["clips"])
         
-        print(f"[OK] Index built for {video_id}")
+        print(f"✓ Index built for {video_id}")
         print(f"  Total videos: {self.index.video_index.ntotal}")
         print(f"  Total scenes: {self.index.scene_index.ntotal}")
         print(f"  Total clips: {self.index.clip_index.ntotal}")

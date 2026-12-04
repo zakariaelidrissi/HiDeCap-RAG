@@ -1,143 +1,73 @@
-from huggingface_hub import snapshot_download
+"""
+Download the models into models/Models, then check that the files are intact.
+Run it again at any time: intact files are kept, damaged ones are downloaded again.
 
-#****************************************************
-#               all-mpnet-base-v2 Model             *
-#****************************************************
+    python models/download_models.py                  # What search and evaluation need
+    python models/download_models.py LLaVA_NEXT_7B    # Optional model, by folder name
+"""
 
-snapshot_download(
-    repo_id="sentence-transformers/all-mpnet-base-v2",
-    local_dir="./Models/SentenceTransformer_MPNet",
-    local_dir_use_symlinks=False,
-    resume_download=True
-)
+import hashlib
+import sys
+from pathlib import Path
+from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
-print("SentenceTransformer downloaded to: Models/SentenceTransformer_MPNet")
+MODELS_DIR = Path(__file__).resolve().parent / "Models"
 
-#****************************************************
-#            clip-vit-large-patch14 Model           *
-#****************************************************
+# Folder name -> Hugging Face repository
+SEARCH_MODELS = {
+    "SentenceTransformer_MPNet": "sentence-transformers/all-mpnet-base-v2",
+    "CLIP_ViT_L_14": "openai/clip-vit-large-patch14",
+    "CrossEncoder_MiniLM": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "Whisper_Base": "openai/whisper-base",
+}
 
-# snapshot_download(
-#     repo_id="openai/clip-vit-large-patch14",
-#     local_dir="./Models/CLIP_ViT_L_14",
-#     local_dir_use_symlinks=False
-# )
+OPTIONAL_MODELS = {
+    "LLaVA_NEXT_7B": "llava-hf/LLaVA-NeXT-Video-7B-hf",      # Captions, to index new videos
+    "LLaVA_NEXT_34B": "llava-hf/llava-next-34b-hf",          # To generate the evaluation queries
+    "cogvlm2_llama3": "zai-org/cogvlm2-llama3-caption",
+    "ShareCaptioner_Video": "Lin-Chen/ShareCaptioner-Video",
+    "Video_LLaVA_7B": "LanguageBind/Video-LLaVA-7B",
+    "BLIP2": "Salesforce/blip2-opt-2.7b",
+}
 
-# print("CLIP downloaded")
+# Copies of the same weights in other formats
+DUPLICATE_WEIGHTS = ["*.h5", "*.msgpack", "*.ot", "onnx/*", "openvino/*"]
 
-#****************************************************
-#                 whisper-base Model                *
-#****************************************************
 
-# snapshot_download(
-#     repo_id="openai/whisper-base",
-#     local_dir="./Models/Whisper_Base",
-#     local_dir_use_symlinks=False
-# )
+def is_intact(path: Path, sha256: str) -> bool:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest() == sha256
 
-# print("Whisper downloaded")
 
-#****************************************************
-#             CrossEncoder_MiniLM Model             *
-#****************************************************
+def repair(repo: str, folder: Path):
+    """
+    Compare the large files with their official SHA-256 and replace the damaged ones.
+    The download itself only checks the size, and damaged weights load without any error.
+    """
+    for file in HfApi().model_info(repo, files_metadata=True).siblings:
+        path = folder / file.rfilename
+        if not file.lfs or not path.exists() or is_intact(path, file.lfs.sha256):
+            continue
+        print(f"✗ {path} is damaged, downloading it again ...")
+        hf_hub_download(repo, file.rfilename, local_dir=folder, force_download=True)
+        if not is_intact(path, file.lfs.sha256):
+            raise SystemExit(f"✗ {path} is still damaged. Delete it and run this script again.")
 
-# snapshot_download(
-#     repo_id="cross-encoder/ms-marco-MiniLM-L-6-v2",
-#     local_dir="./Models/CrossEncoder_MiniLM",
-#     local_dir_use_symlinks=False
-# )
 
-# print("Cross-Encoder downloaded")
+def main():
+    available = {**SEARCH_MODELS, **OPTIONAL_MODELS}
+    for name in sys.argv[1:] or SEARCH_MODELS:
+        if name not in available:
+            raise SystemExit(f"Unknown model: {name}. Choose from: {', '.join(available)}")
+        ignore = DUPLICATE_WEIGHTS + (["*.bin"] if name in SEARCH_MODELS else [])
+        print(f"Downloading {available[name]} ...")
+        snapshot_download(available[name], local_dir=MODELS_DIR / name, ignore_patterns=ignore)
+        repair(available[name], MODELS_DIR / name)
+        print(f"✓ {MODELS_DIR / name} (files checked)")
 
-#****************************************************
-#               cogvlm2_llama3 Model                *
-#****************************************************
 
-# model_id = "zai-org/cogvlm2-llama3-caption"
-# local_dir = "./Models/cogvlm2_llama3"
-
-# snapshot_download(
-#     repo_id=model_id,
-#     local_dir=local_dir,
-#     local_dir_use_symlinks=False,  # important for portability
-#     resume_download=True
-# )
-# print("Model downloaded to:", local_dir)
-
-#****************************************************
-#               ShareCaptioner Model                *
-#****************************************************
-
-# model_id = "Lin-Chen/ShareCaptioner-Video"
-# local_dir = "./Models/ShareCaptioner_Video"
-
-# snapshot_download(
-#     repo_id=model_id,
-#     local_dir=local_dir,
-#     local_dir_use_symlinks=False,
-#     resume_download=True
-# )
-# print("ShareCaptioner-Video downloaded to:", local_dir)
-
-#****************************************************
-#               VIDEO-LLaVA-7B Model                *
-#****************************************************
-
-# model_id = "LanguageBind/Video-LLaVA-7B"
-# local_dir = "./Models/Video_LLaVA_7B"
-
-# snapshot_download(
-#     repo_id=model_id,
-#     local_dir=local_dir,
-#     local_dir_use_symlinks=False,
-#     resume_download=True
-# )
-
-# print("Video-LLaVA-7B downloaded to:", local_dir)
-
-#****************************************************
-#                LLAVA-NEXT-7B Model                *
-#****************************************************
-
-# model_id = "llava-hf/LLaVA-NeXT-Video-7B-hf"
-# local_dir = "./Models/LLaVA_NEXT_7B"
-
-# snapshot_download(
-#     repo_id=model_id,
-#     local_dir=local_dir,
-#     local_dir_use_symlinks=False,
-#     resume_download=True
-# )
-
-# print("LLaVA-NeXT-7B downloaded to:", local_dir)
-
-#****************************************************
-#                LLAVA-NEXT-34B Model               *
-#****************************************************
-
-# model_id = "llava-hf/llava-next-34b-hf"
-# local_dir = "./Models/LLaVA_NEXT_34B"
-
-# snapshot_download(
-#     repo_id=model_id,
-#     local_dir=local_dir,
-#     local_dir_use_symlinks=False,
-#     resume_download=True
-# )
-
-# print("LLaVA-NeXT-34B downloaded to:", local_dir)
-
-#****************************************************
-#                     BLIP-2 Model                  *
-#****************************************************
-
-# model_id = "Salesforce/blip2-opt-2.7b"
-# local_dir = "./Models/BLIP2"
-
-# snapshot_download(
-#     repo_id=model_id,
-#     local_dir=local_dir,
-#     local_dir_use_symlinks=False
-# )
-
-# print("BLIP-2 downloaded to:", local_dir)
+if __name__ == "__main__":
+    main()

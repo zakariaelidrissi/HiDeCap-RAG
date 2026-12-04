@@ -114,8 +114,8 @@ class Models:
     LLAVA_NEXT_7B_MODEL_PATH: str = "models/Models/LLaVA_NEXT_7B"
     
     # final video description
-    LLAVA_NEXT_34B_MODEL: str = "LLaVA-NeXT-Video-34B-hf"
-    LLAVA_NEXT_34B_MODEL_PATH: str = "models/Models/LLaVA_NEXT-34B"
+    LLAVA_NEXT_34B_MODEL: str = "llava-next-34b-hf"
+    LLAVA_NEXT_34B_MODEL_PATH: str = "models/Models/LLaVA_NEXT_34B"
 
 # ============================================================================
 # DATA STRUCTURES FOR RESULTS
@@ -181,3 +181,17 @@ class QueryContext:
     video_ids: Optional[List[str]] = None
     date_range: Optional[Tuple[datetime, datetime]] = None
     tags: Optional[List[str]] = None
+
+
+@dataclass(frozen=True)
+class SearchConfig:
+    """
+    Weights of the signals fused by the search (0 disables a signal).
+    Change them only from results on the dev split, never on the test split.
+    """
+    dense_weight: float = 1.0     # SBERT similarity between query and caption
+    lexical_weight: float = 1.0   # BM25 keyword match between query and caption
+    visual_weight: float = 0.2    # CLIP similarity between query and frames
+    context_weight: float = 0.2   # SBERT similarity of the parent scene and video
+    rerank_weight: float = 1.0    # Cross-encoder
+    rerank_top_n: int = 50        # Number of candidates seen by the cross-encoder

@@ -4,10 +4,9 @@ COMPLETE END-TO-END VIDEO RAG PIPELINE
 ========================================================================
 
 Pipeline Flow:
-Query -> Database Videos -> Hierarchical Decomposition -> 
-Multimodal Encoding -> Text Embedding & Fusion -> Hierarchical Indexing -> 
-Vector Store -> Coarse Retrieval -> Hierarchical Search -> 
-Fine-Grained Matching -> Multimodal Scoring -> Re-Ranking -> Final Output
+Query → Database Videos → Hierarchical Decomposition → 
+Multimodal Encoding → Text Embedding & Fusion → Hierarchical Indexing → 
+Vector Store → Hierarchical Hybrid Search → Re-Ranking → Final Output
 
 Author: Video RAG System
 Date: 2026
@@ -16,7 +15,6 @@ Date: 2026
 
 import torch
 from pathlib import Path
-import os
 from typing import List, Dict, Optional
 import json
 from datetime import datetime
@@ -24,12 +22,9 @@ import sys
 from multimodalQuery.multimodal_query_encoder import MultimodalQueryEncoder
 from hierarchicalDecomposer.hierarchical_video_decomposer import HierarchicalVideoDecomposer
 from multimodalEncoding.multimodal_encoding_pipeline import MultimodalEncodingPipeline
-from hierarchicalIndex.video_index_builder import VideoIndexBuilder
 from hierarchicalIndex.hierarchical_vector_index import HierarchicalVectorIndex
-from multimodalEncoding.text_embedder import TextEmbedder
-from multimodalEncoding.direct_embedding_encoder import DirectEmbeddingEncoder
 from videoRetrieval.video_retrieval_system import VideoRetrievalSystem
-from dataStructures.data_structures import QueryContext
+from dataStructures.data_structures import QueryContext, SearchConfig
 
 # ============================================================================
 # COMPLETE END-TO-END PIPELINE
@@ -74,46 +69,29 @@ class VideoRAG:
         if not build_mode and index_path:
             self._load_index()
         
-        print("\n[OK] Pipeline initialized successfully!")
+        print("\n✓ Pipeline initialized successfully!")
         print("="*80 + "\n")
     
     def _initialize_components(self):
         """Initializes all pipeline components"""        
         
-        print("\n[1/7] Initializing request encoders...")
         self.query_encoder = MultimodalQueryEncoder(device=self.device)
-        
-        print("\n[2/7] Initializing the video decomposer...")
-        self.video_decomposer = HierarchicalVideoDecomposer(
-            frame_sample_rate=3,
-            min_clip_duration=2.0,
-            max_clip_duration=4.0,
-            motion_threshold=1.5,
-            scene_threshold=27.0,
-            use_transnetv2=True
-        )
-        
-        print("\n[3/7] Initializing the multimodal encoding pipeline...")
-        self.encoding_pipeline = MultimodalEncodingPipeline(device=self.device)
-        
-        print("\n[4/7] Initializing the hierarchical index...")
         self.index = HierarchicalVectorIndex(embedding_dim=768)
-        self.index.fusion_module = self.encoding_pipeline.fusion_module
         
-        print("\n[5/7] Encoder initialization...")
-        self.text_embedder = TextEmbedder(device=self.device)
-        self.direct_encoder = DirectEmbeddingEncoder(device=self.device)
+        # Only needed to index videos: captioning alone loads a 7B model
+        if self.build_mode:
+            self.video_decomposer = HierarchicalVideoDecomposer(
+                frame_sample_rate=3,
+                min_clip_duration=2.0,
+                max_clip_duration=4.0,
+                motion_threshold=1.5,
+                scene_threshold=27.0,
+                use_transnetv2=True
+            )
+            self.encoding_pipeline = MultimodalEncodingPipeline(device=self.device)
         
-        print("\n[6/7] Initializing the index builder...")
-        self.index_builder = VideoIndexBuilder(device=self.device)
-        self.index_builder.index = self.index
-        
-        print("\n[7/7] Initializing the retrieval system...")
         self.retrieval_system = VideoRetrievalSystem(
             index=self.index,
-            text_embedder=self.text_embedder,
-            visual_encoder=self.direct_encoder,
-            audio_encoder=self.direct_encoder,
             query_encoder=self.query_encoder,
             device=self.device
         )
@@ -122,7 +100,7 @@ class VideoRAG:
         """Load an existing index"""
         print(f"\n[Loading] Loading index from: {self.index_path}")
         self.index.load(self.index_path)
-        print("[OK] Index loaded successfully")
+        print("✓ Index loaded successfully")
         print(f"  - Videos: {self.index.video_index.ntotal}")
         print(f"  - Scenes: {self.index.scene_index.ntotal}")
         print(f"  - Clips: {self.index.clip_index.ntotal}")
@@ -131,51 +109,6 @@ class VideoRAG:
     # Section 1: BUILDING THE INDEX (Build Mode)
     # ========================================================================
     
-    # -----------------------------------------------------------------------
-    # Checkpoint helpers (indexing)
-    # -----------------------------------------------------------------------
-
-    def _ckpt_path(self, save_path: str) -> Path:
-        return Path(save_path) / "indexing_checkpoint.json"
-
-    def _load_index_checkpoint(self, save_path: str) -> List[str]:
-        ckpt_file = self._ckpt_path(save_path)
-        if not ckpt_file.exists():
-            return []
-        try:
-            with open(ckpt_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            done = data.get('completed_video_ids', [])
-            print(f"[OK] Indexing checkpoint loaded — {len(done)} videos already indexed.")
-            return done
-        except json.JSONDecodeError:
-            corrupted = ckpt_file.with_suffix('.corrupted.json')
-            ckpt_file.rename(corrupted)
-            print(f"[!] Checkpoint corrupted — starting fresh. Saved as: {corrupted.name}")
-            return []
-
-    def _save_index_checkpoint(self, save_path: str, completed: List[str], total: int):
-        ckpt_file = self._ckpt_path(save_path)
-        tmp_file  = ckpt_file.with_suffix('.tmp.json')
-        with open(tmp_file, 'w', encoding='utf-8') as f:
-            json.dump({'completed_video_ids': completed, 'total_videos': total}, f, indent=2)
-        tmp_file.replace(ckpt_file)
-
-    def _archive_index_checkpoint(self, save_path: str):
-        ckpt_file = self._ckpt_path(save_path)
-        if not ckpt_file.exists():
-            return
-        version = 1
-        while True:
-            archive = Path(save_path) / f"indexing_checkpoint_v{version}.json"
-            if not archive.exists():
-                break
-            version += 1
-        ckpt_file.rename(archive)
-        print(f"[OK] Indexing checkpoint archived as: {archive.name}")
-
-    # -----------------------------------------------------------------------
-
     def build_index_from_videos(
         self,
         video_paths: List[str],
@@ -184,87 +117,64 @@ class VideoRAG:
     ):
         """
         Builds the complete index from raw video footage
-
+        
         Pipeline:
-        Videos -> Decomposition -> Encoding -> Indexing -> Save
-
+        Videos → Decomposition → Encoding → Indexing → Save
+        
         Args:
             video_paths: List of paths to the videos
             video_ids: List of matching identifiers
             save_path: Path to save the index
         """
-        Path(save_path).mkdir(parents=True, exist_ok=True)
-
         print("\n" + "="*80)
         print("CONSTRUCTING THE INDEX FROM VIDEOS")
         print("="*80)
         print(f"Number of videos: {len(video_paths)}")
         print(f"Destination: {save_path}")
         print("="*80 + "\n")
-
-        # ── Checkpoint: resume if a previous run was interrupted ──────────
-        completed_ids = self._load_index_checkpoint(save_path)
-
-        if completed_ids:
-            # Load the index saved so far and continue from where we left off
-            print(f"[Loading] Resuming — loading existing index from: {save_path}")
-            self.index.load(save_path)
-
-        done_set = set(completed_ids)
-        remaining = [(p, vid) for p, vid in zip(video_paths, video_ids)
-                     if vid not in done_set]
-
-        if not remaining:
-            print("[OK] All videos already indexed. Nothing to do.")
-            self._archive_index_checkpoint(save_path)
-            return
-
-        print(f"Remaining: {len(remaining)}/{len(video_ids)} videos to process.\n")
-        # ─────────────────────────────────────────────────────────────────
-
+        
         total_start_time = datetime.now()
-
-        for i, (video_path, video_id) in enumerate(remaining):
-            global_i = len(done_set) + i + 1
+        
+        for i, (video_path, video_id) in enumerate(zip(video_paths, video_ids)):
             print(f"\n{'='*80}")
-            print(f"VIDEO PROCESSING {global_i}/{len(video_ids)}: {video_id}")
+            print(f"VIDEO PROCESSING {i+1}/{len(video_paths)}: {video_id}")
             print(f"{'='*80}")
-
+            
             step_start = datetime.now()
-
+            
             # STEP 1: Hierarchical decomposition
-            print(f"\n[STEP 1/3] Hierarchical decomposition of the video...")
+            print(f"\n[STEP 1/{3}] Hierarchical decomposition of the video...")
             hierarchy = self.video_decomposer.decompose_video(
                 video_path=video_path,
                 video_id=video_id,
                 extract_frames=True,
                 extract_audio=False
             )
-
-            # STEP 2: Multimodal encoding
-            print(f"\n[STEP 2/3] Multimodal encoding...")
+            
+            # ÉTAPE 2: Encodage multimodal
+            print(f"\n[STEP 2/{3}] Multimodal encoding...")
             embeddings = self.encoding_pipeline.process_video(hierarchy)
-
-            # STEP 3: Add to the index
-            print(f"\n[STEP 3/3] Addition to the hierarchical index...")
+            
+            # ÉTAPE 3: Ajout à l'index
+            print(f"\n[STEP 3/{3}] Addition to the hierarchical index...")
             self.index.add_video_embeddings(embeddings["video"])
             self.index.add_scene_embeddings(embeddings["scenes"])
             self.index.add_clip_embeddings(embeddings["clips"])
-
+            
             step_duration = (datetime.now() - step_start).total_seconds()
-            print(f"\n[OK] Video {video_id} processed in {step_duration:.1f}s")
+            print(f"\n✓ Video {video_id} processed in {step_duration:.1f}s")
             print(f"  - Scenes: {len(embeddings['scenes'])}")
             print(f"  - Clips: {len(embeddings['clips'])}")
-
-            # ── Save index + checkpoint after every video ─────────────────
-            self.index.save(save_path)
-            completed_ids.append(video_id)
-            self._save_index_checkpoint(save_path, completed_ids, len(video_ids))
-            print(f"  [Checkpoint] {len(completed_ids)}/{len(video_ids)} videos saved.")
-            # ──────────────────────────────────────────────────────────────
-
+        
+        # Save the index
+        print(f"\n{'='*80}")
+        print("Index Saving")
+        print(f"{'='*80}")
+        self.index.save(save_path)
+        
         total_duration = (datetime.now() - total_start_time).total_seconds()
-
+        
+        # Final statistics
         stats = self.index.get_stats()
         print(f"\n{'='*80}")
         print("CONSTRUCTION COMPLETED - STATISTICS")
@@ -276,9 +186,6 @@ class VideoRAG:
         print(f"Dimension: {stats['embedding_dim']}")
         print(f"Saved Index: {save_path}")
         print(f"{'='*80}\n")
-
-        # Archive the checkpoint once everything is done
-        self._archive_index_checkpoint(save_path)
     
     # ========================================================================
     # Section 2: SEARCH (Query Mode)
@@ -295,14 +202,16 @@ class VideoRAG:
         video_ids: Optional[List[str]] = None,
         enable_reranking: bool = True,
         enable_temporal_coherence: bool = True,
+        min_confidence: float = 0.0,
+        level: str = "clip",
+        config: SearchConfig = SearchConfig(),
         verbose: bool = True
     ) -> List[Dict]:
         """
         Full search in the video database
         
         Pipeline:
-        Query -> Encoding -> Coarse Retrieval -> Hierarchical Search ->
-        Fine-Grained Matching -> Multimodal Scoring -> Re-Ranking -> Output
+        Query → Encoding → Hierarchical Hybrid Search → Re-Ranking → Output
         
         Args:
             query_text: Text query
@@ -313,14 +222,18 @@ class VideoRAG:
             max_duration: Maximum clip length
             video_ids: Limit to certain videos
             enable_reranking: Enable re-ranking
-            enable_temporal_coherence: Check temporal consistency
+            enable_temporal_coherence: Remove near-duplicate segments
+            min_confidence: Drop results whose confidence is lower (0 keeps all)
+            level: "clip" or "scene"
+            config: Weight of each search signal
             verbose: Show details
         
         Returns:
             List of results (dictionaries)
         """
         if not verbose:
-            # Temporarily disable printing            
+            # Temporarily disable printing
+            import os
             original_stdout = sys.stdout
             sys.stdout = open(os.devnull, 'w')
         
@@ -340,7 +253,10 @@ class VideoRAG:
                 top_k=top_k,
                 query_context=query_context,
                 enable_reranking=enable_reranking,
-                enable_temporal_coherence=enable_temporal_coherence
+                enable_temporal_coherence=enable_temporal_coherence,
+                min_confidence=min_confidence,
+                level=level,
+                config=config
             )
             
             # Convert to dictionaries
@@ -390,7 +306,7 @@ class VideoRAG:
             )
             
             all_results.append(results)
-            print(f"[OK] Found {len(results)} results")
+            print(f"✓ Found {len(results)} results")
         
         # Save if requested
         if output_path:
@@ -401,7 +317,7 @@ class VideoRAG:
                     'results': all_results,
                     'timestamp': datetime.now().isoformat()
                 }, f, indent=2, ensure_ascii=False)
-            print(f"\n[OK] Saved results: {output_path}")
+            print(f"\n✓ Saved results: {output_path}")
         
         print("\n" + "="*80)
         print("BATCH SEARCH CLOSED")
@@ -447,7 +363,7 @@ class VideoRAG:
                     writer.writeheader()
                     writer.writerows(results)
         
-        print(f"[OK] Exported results: {output_path}")
+        print(f"✓ Exported results: {output_path}")
 
 # ============================================================================
 # INTERACTIVE SCRIPT
@@ -467,7 +383,7 @@ class InteractivePipeline:
         ║                                                                        ║
         ║         VIDEO RAG PIPELINE - COMPLETE END-TO-END SYSTEM                ║
         ║                                                                        ║
-        ║  Query -> Decomposition -> Encoding -> Indexing -> Retrieval -> Output      ║
+        ║  Query → Decomposition → Encoding → Indexing → Retrieval → Output      ║
         ║                                                                        ║
         ╚════════════════════════════════════════════════════════════════════════╝
         """)
@@ -516,7 +432,7 @@ class InteractivePipeline:
         self.pipeline = VideoRAG(build_mode=True)
         self.pipeline.build_index_from_videos(video_paths, video_ids, save_path)
         
-        print("\n[OK] Index constructed!")
+        print("\n✓ Index constructed!")
     
     def _load_index(self):
         """Load an index"""
@@ -524,12 +440,12 @@ class InteractivePipeline:
         index_path = input("Index path: ")
         
         self.pipeline = VideoRAG(index_path=index_path)
-        print("\n[OK] Index loaded!")
+        print("\n✓ Index loaded!")
     
     def _text_search(self):
         """Text search"""
         if not self.pipeline:
-            print("\n[!] Please load an index first!")
+            print("\n⚠ Please load an index first!")
             return
         
         print("\n--- Text search ---")
@@ -538,7 +454,7 @@ class InteractivePipeline:
         
         results = self.pipeline.search(query_text=query, top_k=top_k)
         
-        print(f"\n[OK] {len(results)} results found:")
+        print(f"\n✓ {len(results)} results found:")
         for i, r in enumerate(results[:5], 1):
             print(f"\n{i}. {r['segment_id']}")
             print(f"   Score: {r['overall_score']:.4f}")
@@ -547,7 +463,7 @@ class InteractivePipeline:
     def _multimodal_search(self):
         """Multimodal search"""
         if not self.pipeline:
-            print("\n[!] Please load an index first!")
+            print("\n⚠ Please load an index first!")
             return
         
         print("\n--- Multimodal search ---")
@@ -561,12 +477,12 @@ class InteractivePipeline:
             top_k=top_k
         )
         
-        print(f"\n[OK] {len(results)} results found")
+        print(f"\n✓ {len(results)} results found")
     
     def _batch_search(self):
         """Batch search"""
         if not self.pipeline:
-            print("\n[!] Please load an index first!")
+            print("\n⚠ Please load an index first!")
             return
         
         print("\n--- Batch search ---")
@@ -580,12 +496,12 @@ class InteractivePipeline:
             output_path="batch_results.json"
         )
         
-        print(f"\n[OK] {len(results)} requests processed")
+        print(f"\n✓ {len(results)} requests processed")
     
     def _show_stats(self):
         """Shows statistics"""
         if not self.pipeline:
-            print("\n[!] Please load an index first!")
+            print("\n⚠ Please load an index first!")
             return
         
         stats = self.pipeline.get_index_statistics()

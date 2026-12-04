@@ -15,7 +15,7 @@ class Metrics:
         if not ground_truth:
             return 0.0
         top_k = set(predictions[:k])
-        relevant_retrieved = len(top_k & set(ground_truth))
+        relevant_retrieved = len(top_k & ground_truth)
         return relevant_retrieved / len(ground_truth)
     
     @staticmethod

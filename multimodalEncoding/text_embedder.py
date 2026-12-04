@@ -26,7 +26,7 @@ class TextEmbedder:
         self.model.to(self.device)
         self.embedding_dim = self.model.get_sentence_embedding_dimension()
         
-        print(f"[OK] Text embedder loaded (dim={self.embedding_dim})")
+        print(f"✓ Text embedder loaded (dim={self.embedding_dim})")
     
     def embed_captions(self, captions: List[Caption]) -> torch.Tensor:
         """

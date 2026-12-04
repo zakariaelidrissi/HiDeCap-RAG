@@ -35,7 +35,7 @@ class MultimodalQueryEncoder:
         self.whisper_processor, self.whisper_model = lm.loadModel(model_name=Models.WHISPER_MODEL, model_path=Models.WHISPER_MODEL_PATH)            
         self.audio_dim = self.whisper_model.config.d_model
         
-        print(f"[OK] Models loaded on {device}")
+        print(f"✓ Models loaded on {device}")
         print(f"  - Text dim: {self.embedding_dim}")
         print(f"  - Visual dim: {self.visual_dim}")
         print(f"  - Audio dim: {self.audio_dim}")
@@ -59,6 +59,30 @@ class MultimodalQueryEncoder:
             )
         return embedding
     
+    def encode_text_for_images(self, text: str) -> torch.Tensor:
+        """
+        Encode a text query with CLIP, to compare it with video frames
+        
+        Args:
+            text: Query text
+        
+        Returns:
+            Tensor of shape [visual_dim]
+        """
+        inputs = self.clip_processor(
+            text=[text], return_tensors="pt", truncation=True, max_length=77
+        ).to(self.device)
+        
+        with torch.no_grad():
+            pooled = self.clip_model.text_model(
+                input_ids=inputs["input_ids"],
+                attention_mask=inputs["attention_mask"]
+            ).pooler_output
+            features = self.clip_model.text_projection(pooled)
+            features = features / features.norm(dim=-1, keepdim=True)
+        
+        return features.squeeze(0)
+    
     def encode_image(self, image_path: str) -> torch.Tensor:
         """
         Encode a query image
@@ -80,7 +104,9 @@ class MultimodalQueryEncoder:
         
         # Encoder
         with torch.no_grad():
-            image_features = self.clip_model.get_image_features(**inputs)
+            # Explicit projection: get_image_features() changed its return type in transformers 5
+            pooled = self.clip_model.vision_model(pixel_values=inputs["pixel_values"]).pooler_output
+            image_features = self.clip_model.visual_projection(pooled)
             # Normaliser
             image_features = image_features / image_features.norm(dim=-1, keepdim=True)
         
@@ -155,6 +181,6 @@ class MultimodalQueryEncoder:
         if not query_emb.modalities:
             raise ValueError("At least one modality must be provided!")
         
-        print(f"[OK] Query encoded with modalities: {query_emb.modalities}")
+        print(f"✓ Query encoded with modalities: {query_emb.modalities}")
         return query_emb
     

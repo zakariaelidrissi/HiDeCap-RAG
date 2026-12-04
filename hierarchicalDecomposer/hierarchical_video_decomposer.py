@@ -352,7 +352,7 @@ class HierarchicalVideoDecomposer:
             t_end=duration,
             duration=duration
         ))
-        print(f"[OK] Video: {duration:.2f}s")
+        print(f"✓ Video: {duration:.2f}s")
 
         # ── Level 2: Scenes ──────────────────────────────────────────────────
         scenes = self.detect_scenes(video_path)

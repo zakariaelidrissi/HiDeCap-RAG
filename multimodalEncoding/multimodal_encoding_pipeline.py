@@ -34,9 +34,8 @@ class MultimodalEncodingPipeline:
             visual_dim=self.direct_encoder.visual_dim,
             audio_dim=self.direct_encoder.audio_dim,
             text_dim=self.text_embedder.embedding_dim,
-            hidden_dim=768,
-            output_dim=768,
-            num_heads=12,
+            # output_dim=512
+            output_dim=768
         ).to(self.device)
 
         self.fusion_module.eval()
@@ -126,7 +125,7 @@ class MultimodalEncodingPipeline:
         )
         embeddings_dict["video"].append(video_multimodal)
 
-        print(f"[OK] Video-level embedding generated with {len(all_frames)} frames and {len(all_audio)} audio segments")
+        print(f"✓ Video-level embedding generated with {len(all_frames)} frames and {len(all_audio)} audio segments")
         
         # Level 2: Scenes
         for i, scene in enumerate(video_hierarchy["scenes"]):
@@ -173,7 +172,7 @@ class MultimodalEncodingPipeline:
             )
             embeddings_dict["scenes"].append(scene_multimodal)
 
-            # print(f"[OK] Scene-level embedding generated with {len(scene_frames)} frames and {len(scene_audio)} audio segments")
+            # print(f"✓ Scene-level embedding generated with {len(scene_frames)} frames and {len(scene_audio)} audio segments")
         
         # Level 3: Clips
         for i, clip in enumerate(video_hierarchy["clips"]):
@@ -212,9 +211,9 @@ class MultimodalEncodingPipeline:
             )
             embeddings_dict["clips"].append(clip_multimodal)
 
-            # print(f"[OK] Clip-level embedding generated with {len(clip.frames)} frames and {'audio' if clip.audio is not None else 'no audio'}")
+            # print(f"✓ Clip-level embedding generated with {len(clip.frames)} frames and {'audio' if clip.audio is not None else 'no audio'}")
         
-        print("\n[4/4] [OK] Processing completed!")
+        print("\n[4/4] ✓ Processing completed!")
         print(f"  - Video embeddings: {len(embeddings_dict['video'])}")
         print(f"  - Scene embeddings: {len(embeddings_dict['scenes'])}")
         print(f"  - Clip embeddings: {len(embeddings_dict['clips'])}")

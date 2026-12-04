@@ -111,6 +111,6 @@ class CoarseRetrieval:
             )
             search_results.append(result)
         
-        print(f"[OK] Found {len(search_results)} candidate videos")
+        print(f"✓ Found {len(search_results)} candidate videos")
 
         return search_results

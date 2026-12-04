@@ -27,7 +27,7 @@ def main():
         save_path="./my_video_index"
     )
 
-    print("\n[OK] Index built and saved!")
+    print("\n✓ Index built and saved!")
     print("  You can now use it for search")
 
     ############ Simple search (text) ############
@@ -72,7 +72,7 @@ def main():
         enable_reranking=True
     )
 
-    print(f"\n[OK] Found {len(results)} Multimodal results")
+    print(f"\n✓ Found {len(results)} Multimodal results")
 
     ############ Search with Filters ############
 
@@ -87,7 +87,7 @@ def main():
         enable_temporal_coherence=True
     )
 
-    print(f"\n[OK] {len(results)} Filtered results")
+    print(f"\n✓ {len(results)} Filtered results")
 
     ############ Batch search ############
 
@@ -104,7 +104,7 @@ def main():
         output_path="batch_results.json"
     )
 
-    print(f"\n[OK] {len(all_results)} requests processed")
+    print(f"\n✓ {len(all_results)} requests processed")
 
     """
 

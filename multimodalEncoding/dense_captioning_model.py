@@ -30,7 +30,7 @@ class DenseCaptioningModel:
 
         self.processor_l, self.model_l = lm.loadModel(model_name=Models.LLAVA_NEXT_7B_MODEL, model_path=Models.LLAVA_NEXT_7B_MODEL_PATH)        
         
-        print(f"[OK] Captioning template loaded on {self.device}")
+        print(f"✓ Captioning template loaded on {self.device}")
 
     def caption_video_llava(
         self,
@@ -173,7 +173,7 @@ class DenseCaptioningModel:
             confidence=1.0
         )
         
-        print(f"[OK] Global caption: {caption_text}")
+        print(f"✓ Global caption: {caption_text}")
         return caption
     
     def generate_scene_captions(
@@ -239,7 +239,7 @@ class DenseCaptioningModel:
             
             scene_captions.append(caption)
         
-        print(f"[OK] Generated {len(scene_captions)} scene captions")
+        print(f"✓ Generated {len(scene_captions)} scene captions")
         return scene_captions
     
     def generate_temporal_captions(
@@ -287,5 +287,5 @@ class DenseCaptioningModel:
             
             temporal_captions.append(caption)
         
-        print(f"[OK] Generated {len(temporal_captions)} temporal captions")
+        print(f"✓ Generated {len(temporal_captions)} temporal captions")
         return temporal_captions

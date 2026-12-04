@@ -1,199 +1,153 @@
 import torch
-from typing import List, Optional
-from collections import defaultdict
-from dataStructures.data_structures import QueryContext, SearchResult
-from videoRetrieval.coarse_retrieval import CoarseRetrieval
+import numpy as np
+from typing import Dict, List, Optional
+from dataStructures.data_structures import QueryContext, SearchConfig, SearchResult
 from hierarchicalIndex.hierarchical_vector_index import HierarchicalVectorIndex
-from multimodalEncoding.text_embedder import TextEmbedder
+from videoRetrieval.lexical_retrieval import BM25Index
 
 
 # ============================================================================
-# SECTION 2: HIERARCHICAL SEARCH (Coarse-to-Fine)
+# SECTION 2: HIERARCHICAL HYBRID SEARCH
 # ============================================================================
+
+def fuse_scores(signals: List[np.ndarray], weights: List[float]) -> np.ndarray:
+    """
+    Weighted average of signals whose scales differ (cosine, BM25, CLIP, logits).
+    Each signal is standardized first, so a clear winner keeps its lead, which a
+    fusion of ranks would erase. NaN means "unknown" and counts as an average score.
+    """
+    fused = np.zeros(len(signals[0]), dtype=np.float64)
+    for scores, weight in zip(signals, weights):
+        standardized = (scores - np.nanmean(scores)) / (np.nanstd(scores) + 1e-9)
+        fused += weight * np.nan_to_num(standardized, nan=0.0)
+    return fused / sum(weights)
+
 
 class HierarchicalSearch:
     """
-    Hierarchical search coarse-to-fine
-    Video -> Scene -> Clip
+    Scores every segment of a level (clip or scene) with several signals.
+
+    The video and scene levels act as context that raises or lowers a clip. They do
+    not discard clips: a vague video caption can no longer hide the right clip.
     """
-    
-    def __init__(self, index:HierarchicalVectorIndex, text_embedder:TextEmbedder):
+
+    def __init__(self, index: HierarchicalVectorIndex):
         self.index = index
-        self.text_embedder = text_embedder
-    
-    def search_scenes_in_videos(
-        self,
-        query_embedding: torch.Tensor,
-        video_results: List[SearchResult],
-        top_k_per_video: int = 5
-    ) -> List[SearchResult]:
-        """
-        Scene-level search in candidate videos
-        
-        Args:
-            query_embedding: Request embedding
-            video_results: Candidate videos for coarse retrieval
-            top_k_per_video: Number of scenes per video
-        
-        Returns:
-            List of SearchResults at the scene level
-        """
-        print(f"\n[Hierarchical Search - Scene Level] Searching within scenes...")
-        
-        video_ids = [r.video_id for r in video_results]
-        
-        all_scene_results = self.index.search(
-            query_embedding,
-            level="scene",
-            top_k=len(video_ids) * top_k_per_video * 2
-        )
-        
-        filtered_scenes = []
-        for score, metadata in all_scene_results:
-            if metadata["video_id"] in video_ids:
-                result = SearchResult(
-                    video_id=metadata["video_id"],
-                    scene_id=metadata["segment_id"],
-                    segment_id=metadata["segment_id"],
-                    segment_type="scene",
-                    t_start=metadata["t_start"],
-                    t_end=metadata["t_end"],
-                    duration=metadata["t_end"] - metadata["t_start"],
-                    overall_score=score,
-                    caption_score=score,
-                    captions=metadata.get("captions", [])
-                )
-                filtered_scenes.append(result)
-        
-        scenes_by_video = defaultdict(list)
-        for scene in filtered_scenes:
-            scenes_by_video[scene.video_id].append(scene)
-        
-        final_scenes = []
-        for video_id, scenes in scenes_by_video.items():
-            final_scenes.extend(sorted(scenes, key=lambda x: x.overall_score, reverse=True)[:top_k_per_video])
-        
-        print(f"[OK] Found {len(final_scenes)} candidate scenes")
-        return final_scenes
-    
-    def search_clips_in_scenes(
-        self,
-        query_embedding: torch.Tensor,
-        scene_results: List[SearchResult],
-        top_k_per_scene: int = 3
-    ) -> List[SearchResult]:
-        """
-        Search at the clip level within candidate scenes
-        
-        Args:
-            query_embedding: Query embedding
-            scene_results: Candidate scenes
-            top_k_per_scene: Number of clips per scene
-        
-        Returns:
-            List of SearchResult at the clip level
-        """
-        print(f"\n[Hierarchical Search - Clip Level] Searching within clips...")
+        self._levels: Dict[str, Dict] = {}
 
-        
-        scene_ids = [r.scene_id for r in scene_results]
-        
-        all_clip_results = self.index.search(
-            query_embedding,
-            level="clip",
-            top_k=len(scene_ids) * top_k_per_scene * 2
-        )
-        
-        filtered_clips = []
-        for score, metadata in all_clip_results:
-            parts = metadata["segment_id"].rsplit("_clip_", 1)
-            if len(parts) != 2:
-                continue
-            parent_scene = parts[0]
+    def _get_level(self, level: str) -> Dict:
+        """Data derived from the metadata of a level, computed once per index"""
+        metadata = getattr(self.index, f"{level}_metadata")
+        cached = self._levels.get(level)
+        if cached is not None and cached["metadata"] is metadata and cached["size"] == len(metadata):
+            return cached
 
-            if parent_scene in scene_ids:
-                result = SearchResult(
-                    video_id=metadata["video_id"],
-                    scene_id=parent_scene,
-                    clip_id=metadata["segment_id"],
-                    segment_id=metadata["segment_id"],
-                    segment_type="clip",
-                    t_start=metadata["t_start"],
-                    t_end=metadata["t_end"],
-                    duration=metadata["t_end"] - metadata["t_start"],
-                    overall_score=score,
-                    caption_score=score,
-                    captions=metadata.get("captions", [])
-                )
-                filtered_clips.append(result)
-        
-        clips_by_scene = defaultdict(list)
-        for clip in filtered_clips:
-            clips_by_scene[clip.scene_id].append(clip)
-        
-        final_clips = []
-        for scene_id, clips in clips_by_scene.items():
-            final_clips.extend(sorted(clips, key=lambda x: x.overall_score, reverse=True)[:top_k_per_scene])
-        
-        print(f"[OK] Found {len(final_clips)} candidate clips")
-        return final_clips
-    
-    def coarse_to_fine_search(
+        visual = [m.get("visual_embedding") for m in metadata]
+        dim = next((len(v) for v in visual if v is not None), 1)
+        video_pos = {m["video_id"]: i for i, m in enumerate(self.index.video_metadata)}
+        scene_pos = {m["segment_id"]: i for i, m in enumerate(self.index.scene_metadata)}
+
+        data = {
+            "metadata": metadata,
+            "size": len(metadata),
+            "bm25": BM25Index([" ".join(m.get("captions") or []) for m in metadata]),
+            "has_visual": np.array([v is not None for v in visual]),
+            "visual": np.stack([v if v is not None else np.zeros(dim) for v in visual]).astype(np.float32),
+            "video_of": np.array([video_pos[m["video_id"]] for m in metadata]),
+            "scene_of": np.array([
+                scene_pos[m["segment_id"].rsplit("_clip_", 1)[0]] for m in metadata
+            ]),
+        }
+        self._levels[level] = data
+        return data
+
+    def search(
         self,
-        query_embedding: torch.Tensor,
-        top_k_videos: int = 100,
-        top_k_scenes: int = 5,
-        top_k_clips: int = 3,
+        config: SearchConfig,
+        query_text: Optional[str] = None,
+        text_embedding: Optional[torch.Tensor] = None,
+        clip_embedding: Optional[torch.Tensor] = None,
         query_context: Optional[QueryContext] = None,
-        include_scenes: bool = True
+        level: str = "clip",
+        top_k: int = 50
     ) -> List[SearchResult]:
         """
-        Complete hierarchical search
-        
         Args:
-            query_embedding: Query embedding
-            top_k_videos: Number of videos to retrieve
-            top_k_scenes: Number of scenes per video
-            top_k_clips: Number of clips per scene
-            query_context: Filtering context
-        
+            config: Weight of each signal
+            query_text: Query text (BM25)
+            text_embedding: SBERT embedding of the query
+            clip_embedding: CLIP embedding of the query text or image
+            query_context: Filters on duration and video
+            level: "clip" or "scene"
+            top_k: Number of candidates to return
+
         Returns:
-            Final list of candidate clips
+            Candidates, best first
         """
-        print("\n" + "="*60)
-        print("HIERARCHICAL SEARCH (Coarse-to-Fine)")
-        print("="*60)
+        data = self._get_level(level)
+        metadata = data["metadata"]
+        if not metadata:
+            return []
 
-        
-        # Level 1: Videos
-        coarse_retriever = CoarseRetrieval(self.index, self.text_embedder)
-        video_results = coarse_retriever.retrieve_top_videos(
-            query_embedding,
-            top_k=top_k_videos,
-            query_context=query_context
-        )
-        
-        # Level 2: Scenes
-        scene_results = self.search_scenes_in_videos(
-            query_embedding,
-            video_results,
-            top_k_per_video=top_k_scenes
-        )
-        
-        # Level 3: Clips
-        clip_results = self.search_clips_in_scenes(
-            query_embedding,
-            scene_results,
-            top_k_per_scene=top_k_clips
-        )
-        
-        print("\n" + "="*60)
-        print("Hierarchical Pipeline Summary:")
-        print(f"  Videos: {top_k_videos} -> Scenes: {len(scene_results)} -> Clips: {len(clip_results)}")
-        if include_scenes:
-            print(f"  Returning scenes + clips as candidates ({len(scene_results) + len(clip_results)} total)")
-        print("="*60)
+        signals, weights = [], []
+        dense = np.zeros(len(metadata), dtype=np.float32)
+        visual = np.zeros(len(metadata), dtype=np.float32)
 
-        if include_scenes:
-            return scene_results + clip_results
-        return clip_results
+        if text_embedding is not None:
+            dense = self.index.score_all(text_embedding, level)
+            context = (
+                self.index.score_all(text_embedding, "video")[data["video_of"]]
+                + self.index.score_all(text_embedding, "scene")[data["scene_of"]]
+            )
+            signals += [dense, context]
+            weights += [config.dense_weight, config.context_weight]
+
+        if query_text:
+            signals.append(data["bm25"].score(query_text))
+            weights.append(config.lexical_weight)
+
+        if clip_embedding is not None and data["has_visual"].any():
+            visual = data["visual"] @ clip_embedding.detach().cpu().numpy().reshape(-1)
+            signals.append(np.where(data["has_visual"], visual, np.nan))
+            weights.append(config.visual_weight)
+
+        active = [(s, w) for s, w in zip(signals, weights) if w > 0]
+        if not active:
+            raise ValueError("No active search signal for this query: check SearchConfig.")
+        fused = fuse_scores([s for s, _ in active], [w for _, w in active])
+
+        results = []
+        for i in np.argsort(-fused, kind="stable"):
+            meta = metadata[i]
+            if not self._matches(meta, query_context):
+                continue
+            results.append(SearchResult(
+                video_id=meta["video_id"],
+                scene_id=meta["segment_id"].rsplit("_clip_", 1)[0],
+                clip_id=meta["segment_id"] if level == "clip" else None,
+                segment_id=meta["segment_id"],
+                segment_type=level,
+                t_start=meta["t_start"],
+                t_end=meta["t_end"],
+                duration=meta["t_end"] - meta["t_start"],
+                overall_score=float(fused[i]),
+                visual_score=float(visual[i]),
+                text_score=float(dense[i]),
+                caption_score=float(dense[i]),
+                captions=meta.get("captions") or []
+            ))
+            if len(results) == top_k:
+                break
+        return results
+
+    @staticmethod
+    def _matches(meta: Dict, context: Optional[QueryContext]) -> bool:
+        """Check the query filters on the segment itself"""
+        if context is None:
+            return True
+        duration = meta["t_end"] - meta["t_start"]
+        return (
+            (context.min_duration is None or duration >= context.min_duration)
+            and (context.max_duration is None or duration <= context.max_duration)
+            and (context.video_ids is None or meta["video_id"] in context.video_ids)
+        )

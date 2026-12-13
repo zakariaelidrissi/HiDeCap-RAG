@@ -145,6 +145,7 @@ def main():
     parser.add_argument("--results", type=Path, default=here / "evaluation" / "eval_results")
     parser.add_argument("--output", type=Path, default=here.parent / "VisualInteligenceTemplate" / "Imgs")
     args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
 
     results = load(args.results / "evaluation_results_test.json")
     records = load(args.results / "per_query_results_test.json")

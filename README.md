@@ -90,12 +90,12 @@ This second test is much harder, and the first answer is rarely the right one. C
 
 The evaluation uses 64 videos with 1,690 scenes and 2,681 queries. Each query is linked to one relevant clip. The videos come from our earlier study on video captioning [1] and are available [here](https://github.com/zakariaelidrissi/video-captioning-comparison-between-sota-models/tree/main/DatasetDivided/DownScaler).
 
-[`ground_truth_dataset.json`](ground_truth_dataset.json) holds the queries. Each entry looks like this:
+The queries are in [`ground_truth_dataset.json`](https://github.com/zakariaelidrissi/HiViD/blob/main/dataset/dataset_labels/for_v_rag/ground_truth_dataset.json), in our HiViD repository. Each entry looks like this:
 
 ```json
 {
   "id": "q001",
-  "query_text": "Find video of diverse group standing in front of ornate archway with intricate designs.",
+  "query_text": "Find video of diverse group standing in front of ornate archway with intricate designs",
   "category": "scene_description",
   "relevant_clips": [
     {
@@ -104,7 +104,7 @@ The evaluation uses 64 videos with 1,690 scenes and 2,681 queries. Each query is
       "t_start": 0.0,
       "t_end": 2.25225,
       "relevance": 1.0,
-      "description": "A crowd stands before a tall, richly decorated archway ..."
+      "description": "Picture a bunch of people gathered in front of a huge ..."
     }
   ]
 }
@@ -156,6 +156,14 @@ Run every command from the root of the repository.
 
 ### Reproduce the results
 
+First download the queries into the root of this repository:
+
+```bash
+curl -L -o ground_truth_dataset.json https://raw.githubusercontent.com/zakariaelidrissi/HiViD/main/dataset/dataset_labels/for_v_rag/ground_truth_dataset.json
+```
+
+Then run the evaluation:
+
 ```bash
 # Quick check of the setup (first 100 queries)
 python -m evaluation.evaluate --index metadata --dataset ground_truth_dataset.json --quick
@@ -166,6 +174,8 @@ python -m evaluation.evaluate --index metadata --dataset ground_truth_dataset.js
 # Contribution of each component (dev split)
 python -m evaluation.evaluate --index metadata --dataset ground_truth_dataset.json --split dev --ablation --output evaluation/eval_results
 ```
+
+We cleaned the punctuation of some queries after measuring the results above. With this version, Recall@1 on the test split is 86.19% instead of 86.01%.
 
 Each run saves the metrics in a JSON file. It also saves one record per query (`per_query_results_*.json`), so every number can be checked again.
 
@@ -267,7 +277,6 @@ python -m inference.inference
 | `dataStructures/` | Shared data classes, model paths and `SearchConfig` |
 | `models/` | Download and loading of the models |
 | `metadata/` | Ready-made index of the 64 videos |
-| `ground_truth_dataset.json` | 2,681 evaluation queries |
 
 ## Citation
 

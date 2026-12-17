@@ -4,3 +4,5 @@ run.ipynb
 evaluation/
 deep_diagnosis.py
 test.txt
+ground_truth_dataset.json
+plot_article_diagrams.py

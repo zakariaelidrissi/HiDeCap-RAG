@@ -1,0 +1,52 @@
+{
+  "retrieval": {
+    "recall@1": 0.8600944510035419,
+    "recall@1_std": 0.3468890115821741,
+    "recall@5": 0.9781582054309327,
+    "recall@5_std": 0.14616679027422735,
+    "recall@10": 0.9940968122786304,
+    "recall@10_std": 0.07660509184183394,
+    "recall@20": 0.9976387249114522,
+    "recall@20_std": 0.048535548503174646,
+    "recall@50": 0.999409681227863,
+    "recall@50_std": 0.02428930414573906,
+    "map": 0.9132351916859521,
+    "map_std": 0.22237502457109665,
+    "mrr": 0.9132351916859521,
+    "mrr_std": 0.22237502457109665,
+    "correct_video@1": 0.9433293978748524
+  },
+  "temporal": {
+    "mean_iou": 0.8600944510035419,
+    "median_iou": 1.0,
+    "mean_temporal_distance": 1.7722407995758171,
+    "median_temporal_distance": 0.0,
+    "recall@iou0.3": 0.8600944510035419,
+    "recall@iou0.5": 0.8600944510035419,
+    "recall@iou0.7": 0.8600944510035419
+  },
+  "performance": {
+    "mean_latency_ms": 36.44410938498979,
+    "p50_latency_ms": 34.46755011100322,
+    "p90_latency_ms": 44.609690154902644,
+    "p95_latency_ms": 52.624164870940135,
+    "p99_latency_ms": 59.04877396533265,
+    "std_latency_ms": 7.423456680670453,
+    "qps": 27.43927665884653
+  },
+  "metadata": {
+    "timestamp": "2026-12-04T21:59:00.850077",
+    "dataset": "ground_truth_dataset.json",
+    "index": "metadata/",
+    "split": "test",
+    "num_queries": 1694,
+    "config": {
+      "dense_weight": 1.0,
+      "lexical_weight": 1.0,
+      "visual_weight": 0.2,
+      "context_weight": 0.2,
+      "rerank_weight": 1.0,
+      "rerank_top_n": 50
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+ "ours": {
+  "dense": 1,
+  "lexical": 0,
+  "visual": 1,
+  "context": 0.4,
+  "visual_context": 0.5,
+  "gamma": 0.5,
+  "delta": 4.0,
+  "overlap": 0.5
+ },
+ "without images": {
+  "dense": 1,
+  "lexical": 0.5,
+  "visual": 0,
+  "context": 0.4,
+  "visual_context": 0,
+  "gamma": 0.5,
+  "delta": 2.0,
+  "overlap": 0.5
+ },
+ "without captions": {
+  "dense": 0,
+  "lexical": 0,
+  "visual": 0.5,
+  "context": 0,
+  "visual_context": 0.5,
+  "gamma": 0.5,
+  "delta": 4.0,
+  "overlap": 0.5
+ },
+ "without video and scene levels": {
+  "dense": 1,
+  "lexical": 0.5,
+  "visual": 1,
+  "context": 0,
+  "visual_context": 0,
+  "gamma": 0.5,
+  "delta": 2.0,
+  "overlap": 0.5
+ },
+ "only BM25": {
+  "dense": 0,
+  "lexical": 0.5,
+  "visual": 0,
+  "context": 0,
+  "visual_context": 0,
+  "gamma": 0.5,
+  "delta": 4.0,
+  "overlap": 0.5
+ },
+ "only SBERT": {
+  "dense": 1,
+  "lexical": 0,
+  "visual": 0,
+  "context": 0,
+  "visual_context": 0,
+  "gamma": 0.5,
+  "delta": 1.0,
+  "overlap": 0.5
+ }
+}

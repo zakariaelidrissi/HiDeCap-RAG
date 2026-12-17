@@ -1,0 +1,63 @@
+{
+  "note": "Test split, 3720 queries, 1334 videos. Each variant uses the settings chosen for it on the dev videos. Gains are Everything minus the variant, in points: [2.5%, median, 97.5%], 2000 resamplings of the videos.",
+  "Images only": {
+    "R1@0.3": 60.22,
+    "R1@0.5": 37.72,
+    "R1@0.7": 18.2,
+    "mIoU": 39.11,
+    "gain": {
+      "mIoU": [
+        0.57,
+        1.22,
+        1.86
+      ],
+      "R1@0.3": [
+        0.0,
+        1.33,
+        2.57
+      ],
+      "R1@0.5": [
+        0.64,
+        1.94,
+        3.16
+      ],
+      "R1@0.7": [
+        0.95,
+        2.07,
+        3.21
+      ]
+    }
+  },
+  "Captions only": {
+    "R1@0.3": 56.02,
+    "R1@0.5": 34.17,
+    "R1@0.7": 16.88,
+    "mIoU": 36.41,
+    "gain": {
+      "mIoU": [
+        2.94,
+        3.95,
+        4.9
+      ],
+      "R1@0.3": [
+        3.74,
+        5.55,
+        7.29
+      ],
+      "R1@0.5": [
+        3.74,
+        5.52,
+        7.24
+      ],
+      "R1@0.7": [
+        1.94,
+        3.39,
+        4.89
+      ]
+    }
+  },
+  "mean_length_seconds": {
+    "answers": 12.7,
+    "truth": 7.97
+  }
+}

@@ -4,7 +4,7 @@
 
 HiDeCap-RAG finds the exact moment of a video that answers a text query. You type a sentence such as *"Show me the moment when the person hides his finger"*. The system searches a collection of videos and returns the matching clips with their start and end times.
 
-It uses existing models as they are, with no training. On 1,694 test queries from 40 videos, it ranks the right clip first in **86.0%** of cases, with a mean reciprocal rank of **0.913**. One search takes about **36 ms**.
+It uses existing models as they are, with no training. On 1,694 test queries from 40 videos, it ranks the right clip first in **86.0%** of cases, with a mean reciprocal rank of **0.913**. One search takes about **36 ms**. We also test it on the public benchmark [Charades-STA](#test-on-charades-sta).
 
 ![HiDeCap-RAG architecture](docs/architecture.png)
 
@@ -62,6 +62,29 @@ Latency was measured on an NVIDIA GeForce RTX 5080. It does not include building
 | CLIP only | 10.84% |
 
 ![Contribution of each component](docs/ablation.png)
+
+## Test on Charades-STA
+
+Charades-STA is a public benchmark with 3,720 test queries on 1,334 home videos. The queries come from descriptions written by people, so they do not depend on our captions. No model is trained for these tests. The settings were chosen on 200 videos (458 queries) of the training part.
+
+**1. The video is known.** The system must find when the moment starts and ends.
+
+| Version | R@1, IoU 0.3 | R@1, IoU 0.5 | R@1, IoU 0.7 | Mean IoU |
+|---|---|---|---|---|
+| Images and captions | **61.53%** | **39.68%** | **20.27%** | **40.33%** |
+| Images only | 60.22% | 37.72% | 18.20% | 39.11% |
+| Captions only | 56.02% | 34.17% | 16.88% | 36.41% |
+
+**2. The video is not known.** The system searches all 1,334 videos at once, with only the query. An answer is correct when it comes from the right video and its IoU with the true moment is high enough.
+
+| Version | R@1, IoU 0.5 | R@10, IoU 0.5 | R@100, IoU 0.5 | R@1, IoU 0.7 | R@10, IoU 0.7 | R@100, IoU 0.7 |
+|---|---|---|---|---|---|---|
+| Full method | 0.40% | 4.17% | 17.42% | 0.27% | 2.34% | 9.70% |
+| Clips only (no scene or video level) | 0.43% | 4.38% | 17.74% | 0.22% | 2.53% | 9.92% |
+| Captions only | 0.46% | 3.60% | 16.67% | 0.35% | 2.07% | 9.22% |
+| Images only | 0.27% | 2.18% | 10.32% | 0.16% | 1.29% | 5.73% |
+
+This second test is much harder, and the first answer is rarely the right one. Captions bring most of the score. The scene and video levels do not help here, because nearly all Charades videos have a single scene.
 
 ## Dataset
 
@@ -150,7 +173,38 @@ Before searching, the script runs two checks:
 - It stops if the index does not match the dataset.
 - It stops if the SBERT model does not give the vectors stored in the index. This usually means a damaged download: run `python models/download_models.py` again.
 
-To draw the figures from the results:
+### Reproduce the Charades-STA tests
+
+You need three things:
+- the [Charades videos](https://prior.allenai.org/projects/charades) (480p version, about 16 GB)
+- the two annotation files `charades_sta_train.txt` and `charades_sta_test.txt`, shared by the [authors of Charades-STA](https://github.com/jiyanggao/TALL)
+- the captioning model: `python models/download_models.py LLaVA_NEXT_7B`
+
+Replace `VIDEOS` and `ANNOTATIONS` with your own folders. `dev` is the sample of 200 training videos.
+
+```bash
+# 1. The video is known
+python -m benchmark.charades_sta index --videos VIDEOS --annotations ANNOTATIONS --split dev
+python -m benchmark.charades_sta tune --annotations ANNOTATIONS
+python -m benchmark.charades_sta index --videos VIDEOS --annotations ANNOTATIONS --split test
+python -m benchmark.charades_sta evaluate --annotations ANNOTATIONS
+
+# 2. The video is not known: build the index (run these four lines for dev, then again with --split test)
+python -m benchmark.charades_corpus split --videos VIDEOS --annotations ANNOTATIONS --split dev
+python -m benchmark.charades_corpus encode --videos VIDEOS --annotations ANNOTATIONS --split dev
+python -m benchmark.charades_corpus caption --videos VIDEOS --annotations ANNOTATIONS --split dev
+python -m benchmark.charades_corpus build --annotations ANNOTATIONS --split dev
+
+# Then choose the settings on dev and read the test part
+python -m benchmark.charades_search tune --annotations ANNOTATIONS
+python -m benchmark.charades_search evaluate --annotations ANNOTATIONS
+```
+
+Writing the captions takes several hours on a GPU. You can stop the `index`, `split`, `encode` and `caption` steps at any time and start them again. Our results and settings are saved in `benchmark/charades_sta/` and `benchmark/charades_corpus/`. These commands write in the same folders, so keep a copy if you want to compare.
+
+### Draw the figures
+
+To draw the figures from the results on our own dataset:
 
 ```bash
 python plot_evaluation_results.py --results evaluation/eval_results --output figures
@@ -209,6 +263,7 @@ python -m inference.inference
 | `videoRetrieval/` | Scoring (SBERT, BM25, CLIP, context), fusion and cross-encoder re-ranking |
 | `inference/` | `VideoRAG` pipeline and interactive menu |
 | `evaluation/` | Evaluation script, metrics and saved results |
+| `benchmark/` | Charades-STA tests, with their settings and results |
 | `dataStructures/` | Shared data classes, model paths and `SearchConfig` |
 | `models/` | Download and loading of the models |
 | `metadata/` | Ready-made index of the 64 videos |

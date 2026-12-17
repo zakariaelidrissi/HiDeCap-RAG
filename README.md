@@ -4,7 +4,7 @@
 
 HiDeCap-RAG finds the exact moment of a video that answers a text query. You type a sentence such as *"Show me the moment when the person hides his finger"*. The system searches a collection of videos and returns the matching clips with their start and end times.
 
-It uses existing models as they are, with no training. On 1,694 test queries from 40 videos, it ranks the right clip first in **86.0%** of cases, with a mean reciprocal rank of **0.913**. One search takes about **36 ms**. We also test it on the public benchmark [Charades-STA](#test-on-charades-sta).
+It uses existing models as they are, with no training. On 1,694 test queries from 40 videos, it ranks the right clip first in **86.2%** of cases, with a mean reciprocal rank of **0.914**. One search takes about **36 ms**. We also test it on the public benchmark [Charades-STA](#test-on-charades-sta).
 
 ![HiDeCap-RAG architecture](docs/architecture.png)
 
@@ -36,15 +36,15 @@ Test split: 1,694 queries from 40 videos. None of these videos was used to choos
 
 | Metric | Value |
 |---|---|
-| Recall@1 | 86.01% |
+| Recall@1 | 86.19% |
 | Recall@5 | 97.82% |
 | Recall@10 | 99.41% |
-| Recall@50 | 99.94% |
-| MRR / mAP | 0.913 |
-| Right video at rank 1 | 94.33% |
-| Mean IoU / median IoU | 0.860 / 1.000 |
-| Mean latency / P99 latency | 36.4 ms / 59.0 ms |
-| Queries per second | 27.4 |
+| Recall@50 | 99.88% |
+| MRR / mAP | 0.914 |
+| Right video at rank 1 | 94.27% |
+| Mean IoU / median IoU | 0.862 / 1.000 |
+| Mean latency / P99 latency | 35.6 ms / 58.1 ms |
+| Queries per second | 28.1 |
 
 Latency was measured on an NVIDIA GeForce RTX 5080. It does not include building the index.
 
@@ -52,14 +52,14 @@ Latency was measured on an NVIDIA GeForce RTX 5080. It does not include building
 
 | Configuration | Recall@1 |
 |---|---|
-| Full system | **85.21%** |
-| Without BM25 | 72.24% |
-| Without re-ranking | 81.97% |
-| Without context | 84.90% |
+| Full system | **85.51%** |
+| Without BM25 | 72.14% |
+| Without re-ranking | 82.07% |
+| Without context | 85.21% |
 | Without CLIP | 85.21% |
 | BM25 only | 80.34% |
-| SBERT only | 59.47% |
-| CLIP only | 10.84% |
+| SBERT only | 60.18% |
+| CLIP only | 10.23% |
 
 ![Contribution of each component](docs/ablation.png)
 
@@ -174,8 +174,6 @@ python -m evaluation.evaluate --index metadata --dataset ground_truth_dataset.js
 # Contribution of each component (dev split)
 python -m evaluation.evaluate --index metadata --dataset ground_truth_dataset.json --split dev --ablation --output evaluation/eval_results
 ```
-
-We cleaned the punctuation of some queries after measuring the results above. With this version, Recall@1 on the test split is 86.19% instead of 86.01%.
 
 Each run saves the metrics in a JSON file. It also saves one record per query (`per_query_results_*.json`), so every number can be checked again.
 
